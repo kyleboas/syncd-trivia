@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick Trivia</title>
+<link rel="stylesheet" href="syncd-ui.css">
+</head>
+<body class="game">
+<main class="app app-narrow">
+  <header class="topbar"><div class="brand"><span class="brand-mark">?</span>Quick Trivia</div><div class="meta" id="meta"></div></header>
+  <div class="steps" id="steps"></div>
+  <section class="card is-wide" id="card"><h1 class="title">Loading…</h1></section>
+  <footer class="spread"><span id="say"></span><span id="right"></span></footer>
+</main>
+<script src="syncd-game.js"></script>
+<script>
+// Same rules as every Syncd game: state changes only from the seed and the room's results.
+// In a room the vote is in the chat; this page shows the question, a timer, and then the answer with how the room voted.
+// Opened on its own, you tap an answer here.
+var QUESTIONS = [
+  ['Which planet is closest to the Sun?', ['Venus', 'Mercury', 'Mars', 'Earth'], 1],
+  ['How many legs does a spider have?', ['6', '8', '10', '12'], 1],
+  ['What is the largest ocean on Earth?', ['Atlantic', 'Indian', 'Arctic', 'Pacific'], 3],
+  ['Which gas do plants take in from the air?', ['Oxygen', 'Nitrogen', 'Carbon dioxide', 'Helium'], 2],
+  ['How many minutes are in a day?', ['1,440', '1,200', '2,400', '960'], 0],
+  ['What is frozen water called?', ['Steam', 'Ice', 'Dew', 'Fog'], 1],
+  ['How many sides does a hexagon have?', ['5', '6', '7', '8'], 1],
+  ['Which is the fastest land animal?', ['Lion', 'Horse', 'Cheetah', 'Greyhound'], 2],
+  ['What colour do you get mixing blue and yellow?', ['Green', 'Purple', 'Orange', 'Brown'], 0],
+  ['What is the capital of Japan?', ['Osaka', 'Kyoto', 'Tokyo', 'Seoul'], 2],
+  ['Which is the largest planet in our solar system?', ['Saturn', 'Jupiter', 'Neptune', 'Earth'], 1],
+  ['How many continents are there?', ['5', '6', '7', '8'], 2],
+  ['What is the hardest natural substance?', ['Gold', 'Iron', 'Quartz', 'Diamond'], 3],
+  ['Which instrument has 88 keys?', ['Piano', 'Organ', 'Accordion', 'Harp'], 0],
+  ['What is the chemical symbol for gold?', ['Gd', 'Go', 'Au', 'Ag'], 2],
+  ['Which country is home to the kangaroo?', ['New Zealand', 'South Africa', 'Australia', 'Argentina'], 2],
+  ['How many players are on a football (soccer) team on the pitch?', ['9', '10', '11', '12'], 2],
+  ['What is the longest river in Africa?', ['Congo', 'Niger', 'Zambezi', 'Nile'], 3],
+  ['Who painted the Mona Lisa?', ['Michelangelo', 'Leonardo da Vinci', 'Raphael', 'Rembrandt'], 1],
+  ['What is the boiling point of water at sea level in °C?', ['90', '100', '110', '120'], 1],
+  ['Which planet is known as the Red Planet?', ['Mars', 'Venus', 'Mercury', 'Jupiter'], 0],
+  ['How many hours are in a week?', ['148', '168', '172', '186'], 1],
+  ['What is the smallest prime number?', ['0', '1', '2', '3'], 2],
+  ['Which ocean lies between Africa and Australia?', ['Indian', 'Atlantic', 'Pacific', 'Southern'], 0],
+  ['What do bees make?', ['Milk', 'Silk', 'Honey', 'Wax only'], 2],
+  ['Which is the tallest mountain above sea level?', ['K2', 'Kilimanjaro', 'Everest', 'Denali'], 2],
+  ['How many bones are in the adult human body?', ['186', '206', '226', '246'], 1],
+  ['What is the capital of Canada?', ['Toronto', 'Vancouver', 'Montreal', 'Ottawa'], 3],
+  ['Which shape has three sides?', ['Square', 'Triangle', 'Pentagon', 'Circle'], 1],
+  ['What is the largest mammal?', ['Elephant', 'Blue whale', 'Giraffe', 'Hippo'], 1],
+  ['Which language has the most native speakers?', ['English', 'Spanish', 'Mandarin Chinese', 'Hindi'], 2],
+  ['How many strings does a standard guitar have?', ['4', '5', '6', '7'], 2],
+  ['Which metal is liquid at room temperature?', ['Mercury', 'Lead', 'Tin', 'Zinc'], 0],
+  ['What is 12 × 12?', ['124', '144', '132', '156'], 1],
+  ['Which country gave the Statue of Liberty to the USA?', ['Britain', 'Spain', 'France', 'Italy'], 2],
+  ['In which sport would you perform a slam dunk?', ['Volleyball', 'Basketball', 'Tennis', 'Rugby'], 1],
+];
+var PER_ROUND = 5, SECONDS = 15, LETTERS = 'ABCD';
+var rng, round, k, order, solo = false, mine = 0, reveal = null, waitTimer = null;
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function newRound() {
+  order = QUESTIONS.map(function (q, i) { return i; });
+  for (var i = order.length - 1; i > 0; i--) { var j = Math.floor(rng() * (i + 1)), t = order[i]; order[i] = order[j]; order[j] = t; }
+  order = order.slice(0, PER_ROUND); k = 0;
+}
+function pid() { return k < PER_ROUND ? 'q-' + round + '-' + k : 'again-' + round; }
+function apply(ev) {
+  if (ev.type !== 'result' || ev.id !== pid()) return false;
+  if (k < PER_ROUND) {
+    var q = QUESTIONS[order[k]];
+    Syncd.award('award-' + round + '-' + k, ev.id, q[2], 10);
+    if (solo && ev.choice === q[2]) mine += 10;
+    reveal = { q: q, n: k, choice: ev.choice, counts: ev.counts || [] };
+    k++;
+    if (k === PER_ROUND) Syncd.say('end-' + round, 'Round over. Check the leaderboard!');
+  } else { round++; newRound(); mine = 0; reveal = null; }
+  return true;
+}
+function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function steps(now) {
+  var s = document.getElementById('steps'); s.innerHTML = '';
+  for (var i = 0; i < PER_ROUND; i++) s.appendChild(el('span', i < now ? 'is-done' : i === now ? 'is-now' : ''));
+}
+function pill(label, value) { var p = el('span', 'pill', label + ' '); p.appendChild(el('b', '', value)); return p; }
+// What's on screen: the answer to the last question (reveal), the question being voted on, or the end of the round.
+function render(voting) {
+  var card = document.getElementById('card'), say = document.getElementById('say'), right = document.getElementById('right');
+  card.className = 'card is-wide'; card.innerHTML = ''; say.className = ''; say.textContent = ''; right.innerHTML = '';
+  document.getElementById('meta').textContent = 'Round ' + (round + 1);
+  if (solo) right.appendChild(pill('Score', String(mine)));
+  if (reveal) {
+    var q = reveal.q, total = reveal.counts.reduce(function (a, b) { return a + b; }, 0);
+    steps(reveal.n + 1);
+    card.appendChild(el('div', 'kicker', 'Question ' + (reveal.n + 1) + ' · Answer'));
+    card.appendChild(el('h1', 'title', q[0]));
+    var ul = el('ul', 'options');
+    q[1].forEach(function (o, i) {
+      var li = el('li', 'option' + (i === q[2] ? ' is-right' : solo && i === reveal.choice ? ' is-wrong' : ' is-faded'));
+      var fill = el('span', 'fill'); li.appendChild(fill);
+      li.appendChild(el('span', 'key', i === q[2] ? '✓' : LETTERS[i]));
+      li.appendChild(el('span', 'label', o));
+      if (!solo && total) {
+        li.appendChild(el('span', 'count', reveal.counts[i] + ' · ' + Math.round(100 * reveal.counts[i] / total) + '%'));
+        setTimeout(function () { fill.style.setProperty('--pct', (100 * reveal.counts[i] / total) + '%'); }, 60);
+      }
+      ul.appendChild(li);
+    });
+    card.appendChild(ul);
+    var good = solo ? reveal.choice === q[2] : null;
+    say.textContent = solo ? (good ? 'Correct · +10' : 'Not quite') : total ? (reveal.counts[q[2]] || 0) + ' of ' + total + ' got it right · +10 each' : 'Nobody voted';
+    if (solo) say.className = good ? 'good' : 'bad';
+    return;
+  }
+  if (k >= PER_ROUND) {
+    steps(PER_ROUND);
+    card.className = 'card is-wide is-center in';
+    card.appendChild(el('div', 'kicker', 'Round ' + (round + 1) + ' complete'));
+    card.appendChild(el('div', 'stat', solo ? mine + ' pts' : 'Nice one'));
+    card.appendChild(el('div', 'kicker', solo ? 'out of ' + PER_ROUND * 10 : 'Scores are on the room’s leaderboard'));
+    if (solo) { var b = el('button', 'primary big', 'Play another round'); b.onclick = function () { answer(0); }; card.appendChild(b); }
+    else say.textContent = voting ? 'Tap Next round in the chat to keep going' : '';
+    return;
+  }
+  var q2 = QUESTIONS[order[k]];
+  steps(k);
+  if (voting && !solo) { var t = el('div', 'timer'); t.style.setProperty('--seconds', SECONDS + 's'); card.appendChild(t); }
+  card.appendChild(el('div', 'kicker in', 'Question ' + (k + 1) + ' of ' + PER_ROUND));
+  card.appendChild(el('h1', 'title in', q2[0]));
+  var list = el('ul', 'options');
+  q2[1].forEach(function (o, i) {
+    var item = el(solo ? 'button' : 'li', 'option in');
+    item.appendChild(el('span', 'key', LETTERS[i])); item.appendChild(el('span', 'label', o));
+    if (solo) { item.type = 'button'; item.onclick = function () { answer(i); }; }
+    list.appendChild(item);
+  });
+  card.appendChild(list);
+  if (!solo && voting) { var v = el('span', 'pill'); v.appendChild(el('span', 'live')); v.appendChild(document.createTextNode('Vote in the chat · ' + SECONDS + 's')); say.appendChild(v); }
+}
+// Alone (no room): tapping an answer stands in for the room's vote.
+function answer(i) { onEvent({ type: 'result', id: pid(), choice: i, option: '', counts: [] }); }
+function ask() {
+  if (solo) return render(false);
+  if (k >= PER_ROUND) return Syncd.poll(pid(), 'Another round?', ['Next round'], { first: true, seconds: 120 });
+  var q = QUESTIONS[order[k]];
+  Syncd.poll(pid(), q[0], q[1], { seconds: SECONDS });
+}
+function onEvent(ev) {
+  if (ev.type === 'poll') {
+    // The next vote is open (maybe another copy asked first): drop the answer card and show it.
+    if (ev.id !== pid()) return;
+    clearTimeout(waitTimer); reveal = null; render(true);
+  } else if (apply(ev)) {
+    clearTimeout(waitTimer);
+    render(false);
+    // Let everyone see the answer for a moment before the next question.
+    waitTimer = setTimeout(function () { if (!solo) ask(); else { reveal = null; render(false); } }, reveal ? 3500 : 0);
+  }
+}
+Syncd.start({
+  onInit: function (info) {
+    solo = !info.inRoom; rng = mulberry32(info.seed); round = 0; newRound();
+    info.events.forEach(apply);
+    reveal = null;
+    render(info.inRoom); ask();
+  },
+  onEvent: onEvent,
+});
+</script>
+</body>
+</html>
